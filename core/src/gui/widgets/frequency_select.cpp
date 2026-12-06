@@ -138,17 +138,20 @@ void FrequencySelect::draw() {
         bool onDigit = false;
         bool hovered = false;
 
+        ImU32 upHoverCol = ImGui::GetColorU32(ImGuiCol_CheckMark, 0.28f);
+        ImU32 downHoverCol = ImGui::GetColorU32(ImGuiCol_Text, 0.14f);
+
         for (int i = 0; i < 12; i++) {
             onDigit = false;
             if (isInArea(mousePos, digitTopMins[i], digitTopMaxs[i])) {
-                window->DrawList->AddRectFilled(digitTopMins[i], digitTopMaxs[i], IM_COL32(255, 0, 0, 75));
+                window->DrawList->AddRectFilled(digitTopMins[i], digitTopMaxs[i], upHoverCol, 3.0f * style::uiScale);
                 if (leftClick) {
                     incrementDigit(i);
                 }
                 onDigit = true;
             }
             if (isInArea(mousePos, digitBottomMins[i], digitBottomMaxs[i])) {
-                window->DrawList->AddRectFilled(digitBottomMins[i], digitBottomMaxs[i], IM_COL32(0, 0, 255, 75));
+                window->DrawList->AddRectFilled(digitBottomMins[i], digitBottomMaxs[i], downHoverCol, 3.0f * style::uiScale);
                 if (leftClick) {
                     decrementDigit(i);
                 }

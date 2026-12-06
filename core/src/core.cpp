@@ -13,6 +13,7 @@
 #include <core.h>
 #include <filesystem>
 #include <gui/menus/theme.h>
+#include <gui/dialogs/remote_receivers.h>
 #include <backend.h>
 
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
@@ -114,7 +115,9 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["bandPlanEnabled"] = true;
     defConfig["bandPlanPos"] = 0;
     defConfig["centerTuning"] = false;
-    defConfig["colorMap"] = "Classic";
+    defConfig["colorMap"] = "Turbo";
+    defConfig["simpleMode"] = true;
+    defConfig["uiOverhaulApplied"] = true;
     defConfig["fftHold"] = false;
     defConfig["fftHoldSpeed"] = 60;
     defConfig["fftSmoothing"] = false;
@@ -135,29 +138,35 @@ int sdrpp_main(int argc, char* argv[]) {
     // Menu
     defConfig["menuElements"] = json::array();
 
-    defConfig["menuElements"][0]["name"] = "Source";
+    defConfig["menuElements"][0]["name"] = "Remote Receivers";
     defConfig["menuElements"][0]["open"] = true;
 
-    defConfig["menuElements"][1]["name"] = "Radio";
+    defConfig["menuElements"][1]["name"] = "Source";
     defConfig["menuElements"][1]["open"] = true;
 
-    defConfig["menuElements"][2]["name"] = "Recorder";
+    defConfig["menuElements"][2]["name"] = "Radio";
     defConfig["menuElements"][2]["open"] = true;
 
-    defConfig["menuElements"][3]["name"] = "Sinks";
+    defConfig["menuElements"][3]["name"] = "Recorder";
     defConfig["menuElements"][3]["open"] = true;
 
-    defConfig["menuElements"][4]["name"] = "Frequency Manager";
-    defConfig["menuElements"][4]["open"] = true;
+    defConfig["menuElements"][4]["name"] = "Sinks";
+    defConfig["menuElements"][4]["open"] = false;
 
-    defConfig["menuElements"][5]["name"] = "VFO Color";
+    defConfig["menuElements"][5]["name"] = "Frequency Manager";
     defConfig["menuElements"][5]["open"] = true;
 
-    defConfig["menuElements"][6]["name"] = "Band Plan";
+    defConfig["menuElements"][6]["name"] = "VFO Color";
     defConfig["menuElements"][6]["open"] = true;
 
-    defConfig["menuElements"][7]["name"] = "Display";
+    defConfig["menuElements"][7]["name"] = "Band Plan";
     defConfig["menuElements"][7]["open"] = true;
+
+    defConfig["menuElements"][8]["name"] = "Display";
+    defConfig["menuElements"][8]["open"] = true;
+
+    defConfig["menuElements"][9]["name"] = "Theme";
+    defConfig["menuElements"][9]["open"] = false;
 
     defConfig["menuWidth"] = 300;
     defConfig["min"] = -120.0;
@@ -185,6 +194,8 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["moduleInstances"]["Hermes Source"]["enabled"] = true;
     defConfig["moduleInstances"]["HydraSDR Source"]["module"] = "hydrasdr_source";
     defConfig["moduleInstances"]["HydraSDR Source"]["enabled"] = true;
+    defConfig["moduleInstances"]["KiwiSDR Source"]["module"] = "kiwisdr_source";
+    defConfig["moduleInstances"]["KiwiSDR Source"]["enabled"] = true;
     defConfig["moduleInstances"]["LimeSDR Source"]["module"] = "limesdr_source";
     defConfig["moduleInstances"]["LimeSDR Source"]["enabled"] = true;
     defConfig["moduleInstances"]["Network Source"]["module"] = "network_source";
@@ -227,7 +238,7 @@ int sdrpp_main(int argc, char* argv[]) {
 
 
     // Themes
-    defConfig["theme"] = "Dark";
+    defConfig["theme"] = "Modern Slate";
 #ifdef __ANDROID__
     defConfig["uiScale"] = 3.0f;
 #else
@@ -321,10 +332,37 @@ int sdrpp_main(int argc, char* argv[]) {
 #endif
 
     // Fix missing elements in config
+    bool firstOverhaulRun = !core::configManager.conf.contains("uiOverhaulApplied");
     for (auto const& item : defConfig.items()) {
         if (!core::configManager.conf.contains(item.key())) {
             flog::info("Missing key in config {0}, repairing", item.key());
             core::configManager.conf[item.key()] = defConfig[item.key()];
+        }
+    }
+    if (firstOverhaulRun) {
+        core::configManager.conf["uiOverhaulApplied"] = true;
+        core::configManager.conf["theme"] = "Modern Slate";
+        core::configManager.conf["colorMap"] = "Turbo";
+        core::configManager.conf["simpleMode"] = true;
+    }
+    if (core::configManager.conf["moduleInstances"].is_object() &&
+        !core::configManager.conf["moduleInstances"].contains("KiwiSDR Source")) {
+        core::configManager.conf["moduleInstances"]["KiwiSDR Source"]["module"] = "kiwisdr_source";
+        core::configManager.conf["moduleInstances"]["KiwiSDR Source"]["enabled"] = true;
+    }
+    if (core::configManager.conf["menuElements"].is_array()) {
+        bool hasRemoteMenu = false;
+        for (auto& el : core::configManager.conf["menuElements"]) {
+            if (el.contains("name") && el["name"] == "Remote Receivers") {
+                hasRemoteMenu = true;
+                break;
+            }
+        }
+        if (!hasRemoteMenu) {
+            json remoteEntry;
+            remoteEntry["name"] = "Remote Receivers";
+            remoteEntry["open"] = true;
+            core::configManager.conf["menuElements"].insert(core::configManager.conf["menuElements"].begin(), remoteEntry);
         }
     }
 
@@ -404,6 +442,8 @@ int sdrpp_main(int argc, char* argv[]) {
 
     // On android, none of this shutdown should happen due to the way the UI works
 #ifndef __ANDROID__
+    remote_receivers::shutdown();
+
     // Shut down all modules
     for (auto& [name, mod] : core::moduleManager.modules) {
         mod.end();

@@ -64,6 +64,13 @@ private:
 
     bool initComplete = false;
     bool autostart = false;
+    bool simpleMode = true;
+    bool hasPlayedOnce = false;
+    bool welcomeDismissed = false;
+    bool showQuickTune = false;
+    char quickTuneBuf[64] = "";
+
+    void tunePreset(double freq, int radioMode, float radioBw);
 
     EventHandler<VFOManager::VFO*> vfoCreatedHandler;
 };

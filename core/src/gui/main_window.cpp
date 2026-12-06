@@ -27,6 +27,16 @@
 #include <gui/colormaps.h>
 #include <gui/widgets/snr_meter.h>
 #include <gui/tuner.h>
+#include <gui/dialogs/remote_receivers.h>
+#include <utils/hrfreq.h>
+
+namespace {
+    enum {
+        QUICK_RAD_CMD_GET_MODE = 0,
+        QUICK_RAD_CMD_SET_MODE = 1,
+        QUICK_RAD_CMD_SET_BANDWIDTH = 3
+    };
+}
 
 void MainWindow::init() {
     LoadingScreen::show("Initializing UI");
@@ -70,6 +80,7 @@ void MainWindow::init() {
         gui::menu.order.push_back(opt);
     }
 
+    gui::menu.registerEntry("Remote Receivers", remote_receivers::drawSidebar, NULL);
     gui::menu.registerEntry("Source", sourcemenu::draw, NULL);
     gui::menu.registerEntry("Sinks", sinkmenu::draw, NULL);
     gui::menu.registerEntry("Band Plan", bandplanmenu::draw, NULL);
@@ -77,6 +88,8 @@ void MainWindow::init() {
     gui::menu.registerEntry("Theme", thememenu::draw, NULL);
     gui::menu.registerEntry("VFO Color", vfo_color_menu::draw, NULL);
     gui::menu.registerEntry("Module Manager", module_manager_menu::draw, NULL);
+
+    remote_receivers::init();
 
     gui::freqSelect.init();
 
@@ -206,6 +219,10 @@ void MainWindow::init() {
     tuningMode = core::configManager.conf["centerTuning"] ? tuner::TUNER_MODE_CENTER : tuner::TUNER_MODE_NORMAL;
     gui::waterfall.VFOMoveSingleClick = (tuningMode == tuner::TUNER_MODE_CENTER);
 
+    simpleMode = core::configManager.conf.value("simpleMode", true);
+    gui::menu.simpleMode = simpleMode;
+    sourcemenu::setSimpleMode(simpleMode);
+
     core::configManager.release();
 
     // Correct the offset of all VFOs so that they fit on the screen
@@ -257,7 +274,24 @@ void MainWindow::vfoAddedHandler(VFOManager::VFO* vfo, void* ctx) {
     sigpath::vfoManager.setCenterOffset(name, _this->initComplete ? newOffset : offset);
 }
 
+void MainWindow::tunePreset(double freq, int radioMode, float radioBw) {
+    tuner::tune(tuningMode, gui::waterfall.selectedVFO, freq);
+    gui::freqSelect.setFrequency(freq);
+    gui::freqSelect.frequencyChanged = false;
+    if (core::modComManager.interfaceExists("Radio")) {
+        core::modComManager.callInterface("Radio", QUICK_RAD_CMD_SET_MODE, &radioMode, NULL);
+        core::modComManager.callInterface("Radio", QUICK_RAD_CMD_SET_BANDWIDTH, &radioBw, NULL);
+    }
+    core::configManager.acquire();
+    core::configManager.conf["frequency"] = gui::waterfall.getCenterFrequency();
+    if (gui::waterfall.selectedVFO != "" && gui::waterfall.vfos.find(gui::waterfall.selectedVFO) != gui::waterfall.vfos.end()) {
+        core::configManager.conf["vfoOffsets"][gui::waterfall.selectedVFO] = gui::waterfall.vfos[gui::waterfall.selectedVFO]->generalOffset;
+    }
+    core::configManager.release(true);
+}
+
 void MainWindow::draw() {
+    remote_receivers::update();
     ImGui::Begin("Main", NULL, WINDOW_FLAGS);
     ImVec4 textCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
 
@@ -329,16 +363,17 @@ void MainWindow::draw() {
         core::configManager.release(true);
     }
 
-    // To Bar
-    // ImGui::BeginChild("TopBarChild", ImVec2(0, 49.0f * style::uiScale), false, ImGuiWindowFlags_HorizontalScrollbar);
-    ImVec2 btnSize(30 * style::uiScale, 30 * style::uiScale);
+    // Top Bar
+    ImVec2 btnSize(28 * style::uiScale, 28 * style::uiScale);
+    float pillHeight = 36.0f * style::uiScale;
     ImGui::PushID(ImGui::GetID("sdrpp_menu_btn"));
-    if (ImGui::ImageButton(icons::MENU, btnSize, ImVec2(0, 0), ImVec2(1, 1), 5, ImVec4(0, 0, 0, 0), textCol) || ImGui::IsKeyPressed(ImGuiKey_Menu, false)) {
+    if (ImGui::ImageButton(icons::MENU, btnSize, ImVec2(0, 0), ImVec2(1, 1), 4, ImVec4(0, 0, 0, 0), textCol) || ImGui::IsKeyPressed(ImGuiKey_Menu, false)) {
         showMenu = !showMenu;
         core::configManager.acquire();
         core::configManager.conf["showMenu"] = showMenu;
         core::configManager.release(true);
     }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("Toggle Sidebar"); }
     ImGui::PopID();
 
     ImGui::SameLine();
@@ -346,20 +381,31 @@ void MainWindow::draw() {
     bool tmpPlaySate = playing;
     if (playButtonLocked && !tmpPlaySate) { style::beginDisabled(); }
     if (playing) {
-        ImGui::PushID(ImGui::GetID("sdrpp_stop_btn"));
-        if (ImGui::ImageButton(icons::STOP, btnSize, ImVec2(0, 0), ImVec2(1, 1), 5, ImVec4(0, 0, 0, 0), textCol) || ImGui::IsKeyPressed(ImGuiKey_End, false)) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.86f, 0.22f, 0.26f, 0.92f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.94f, 0.28f, 0.32f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.75f, 0.16f, 0.20f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        if (ImGui::Button("Stop##sdrpp_stop_btn", ImVec2(76.0f * style::uiScale, pillHeight)) || ImGui::IsKeyPressed(ImGuiKey_End, false)) {
             setPlayState(false);
         }
-        ImGui::PopID();
+        ImGui::PopStyleColor(4);
     }
-    else { // TODO: Might need to check if there even is a device
-        ImGui::PushID(ImGui::GetID("sdrpp_play_btn"));
-        if (ImGui::ImageButton(icons::PLAY, btnSize, ImVec2(0, 0), ImVec2(1, 1), 5, ImVec4(0, 0, 0, 0), textCol) || ImGui::IsKeyPressed(ImGuiKey_End, false)) {
+    else {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.06f, 0.72f, 0.50f, 0.92f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.10f, 0.80f, 0.56f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.04f, 0.58f, 0.40f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        if (ImGui::Button("Listen##sdrpp_play_btn", ImVec2(76.0f * style::uiScale, pillHeight)) || ImGui::IsKeyPressed(ImGuiKey_End, false)) {
             setPlayState(true);
         }
-        ImGui::PopID();
+        ImGui::PopStyleColor(4);
     }
-    if (playButtonLocked && !tmpPlaySate) { style::endDisabled(); }
+    if (playButtonLocked && !tmpPlaySate) {
+        style::endDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("Connect to a remote receiver or select a source first");
+        }
+    }
 
     // Handle auto-start
     if (autostart) {
@@ -370,7 +416,7 @@ void MainWindow::draw() {
     ImGui::SameLine();
     float origY = ImGui::GetCursorPosY();
 
-    sigpath::sinkManager.showVolumeSlider(gui::waterfall.selectedVFO, "##_sdrpp_main_volume_", 248 * style::uiScale, btnSize.x, 5, true);
+    sigpath::sinkManager.showVolumeSlider(gui::waterfall.selectedVFO, "##_sdrpp_main_volume_", 175 * style::uiScale, btnSize.x, 4, true);
 
     ImGui::SameLine();
 
@@ -378,22 +424,53 @@ void MainWindow::draw() {
     gui::freqSelect.draw();
 
     ImGui::SameLine();
+    ImGui::SetCursorPosY(origY + (4.0f * style::uiScale));
+    if (ImGui::Button("Tune##_quick_tune_btn", ImVec2(52.0f * style::uiScale, 28.0f * style::uiScale)) ||
+        (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Slash, false))) {
+        showQuickTune = true;
+        snprintf(quickTuneBuf, sizeof(quickTuneBuf), "%.6fM", gui::freqSelect.frequency / 1e6);
+        ImGui::OpenPopup("Quick Tune##sdrpp_quick_tune_popup");
+    }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("Type a frequency (e.g. 98.5M, 7.074M, 145.5M)"); }
+
+    if (ImGui::BeginPopup("Quick Tune##sdrpp_quick_tune_popup")) {
+        ImGui::TextDisabled("Enter frequency (Hz, k, M, G):");
+        if (ImGui::IsWindowAppearing()) { ImGui::SetKeyboardFocusHere(); }
+        bool submit = ImGui::InputText("##quick_tune_input", quickTuneBuf, sizeof(quickTuneBuf), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (ImGui::Button("Go") || submit) {
+            double parsed = 0.0;
+            if (hrfreq::fromString(quickTuneBuf, parsed) && parsed > 0.0) {
+                tuner::tune(tuningMode, gui::waterfall.selectedVFO, parsed);
+                gui::freqSelect.setFrequency(parsed);
+                gui::freqSelect.frequencyChanged = false;
+                core::configManager.acquire();
+                core::configManager.conf["frequency"] = gui::waterfall.getCenterFrequency();
+                core::configManager.release(true);
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::SameLine();
 
     ImGui::SetCursorPosY(origY);
     if (tuningMode == tuner::TUNER_MODE_CENTER) {
         ImGui::PushID(ImGui::GetID("sdrpp_ena_st_btn"));
-        if (ImGui::ImageButton(icons::CENTER_TUNING, btnSize, ImVec2(0, 0), ImVec2(1, 1), 5, ImVec4(0, 0, 0, 0), textCol)) {
+        if (ImGui::ImageButton(icons::CENTER_TUNING, btnSize, ImVec2(0, 0), ImVec2(1, 1), 4, ImVec4(0, 0, 0, 0), textCol)) {
             tuningMode = tuner::TUNER_MODE_NORMAL;
             gui::waterfall.VFOMoveSingleClick = false;
             core::configManager.acquire();
             core::configManager.conf["centerTuning"] = false;
             core::configManager.release(true);
         }
+        if (ImGui::IsItemHovered()) { ImGui::SetTooltip("Center Tuning (click to switch to Free Tuning)"); }
         ImGui::PopID();
     }
-    else { // TODO: Might need to check if there even is a device
+    else {
         ImGui::PushID(ImGui::GetID("sdrpp_dis_st_btn"));
-        if (ImGui::ImageButton(icons::NORMAL_TUNING, btnSize, ImVec2(0, 0), ImVec2(1, 1), 5, ImVec4(0, 0, 0, 0), textCol)) {
+        if (ImGui::ImageButton(icons::NORMAL_TUNING, btnSize, ImVec2(0, 0), ImVec2(1, 1), 4, ImVec4(0, 0, 0, 0), textCol)) {
             tuningMode = tuner::TUNER_MODE_CENTER;
             gui::waterfall.VFOMoveSingleClick = true;
             tuner::tune(tuner::TUNER_MODE_CENTER, gui::waterfall.selectedVFO, gui::freqSelect.frequency);
@@ -401,13 +478,35 @@ void MainWindow::draw() {
             core::configManager.conf["centerTuning"] = true;
             core::configManager.release(true);
         }
+        if (ImGui::IsItemHovered()) { ImGui::SetTooltip("Free Tuning (click to switch to Center Tuning)"); }
         ImGui::PopID();
     }
 
     ImGui::SameLine();
+    ImGui::SetCursorPosY(origY + (4.0f * style::uiScale));
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    if (ImGui::Button("Remote##_top_remote_btn", ImVec2(76.0f * style::uiScale, 28.0f * style::uiScale))) {
+        remote_receivers::openModal();
+    }
+    ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("Browse & connect to live remote receivers worldwide"); }
 
-    int snrOffset = 87.0f * style::uiScale;
-    int snrWidth = std::clamp<int>(ImGui::GetWindowSize().x - ImGui::GetCursorPosX() - snrOffset, 100.0f * style::uiScale, 300.0f * style::uiScale);
+    ImGui::SameLine();
+    ImGui::SetCursorPosY(origY + (4.0f * style::uiScale));
+    if (ImGui::Button(simpleMode ? "Simple##_mode_toggle" : "Pro##_mode_toggle", ImVec2(62.0f * style::uiScale, 28.0f * style::uiScale))) {
+        simpleMode = !simpleMode;
+        gui::menu.simpleMode = simpleMode;
+        sourcemenu::setSimpleMode(simpleMode);
+        core::configManager.acquire();
+        core::configManager.conf["simpleMode"] = simpleMode;
+        core::configManager.release(true);
+    }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip(simpleMode ? "Simple Mode (click for full Pro controls)" : "Pro Mode (click for simplified UI)"); }
+
+    ImGui::SameLine();
+
+    int snrOffset = 58.0f * style::uiScale;
+    int snrWidth = std::clamp<int>(ImGui::GetWindowSize().x - ImGui::GetCursorPosX() - snrOffset, 90.0f * style::uiScale, 200.0f * style::uiScale);
     int snrPos = std::max<int>(ImGui::GetWindowSize().x - (snrWidth + snrOffset), ImGui::GetCursorPosX());
 
     ImGui::SetCursorPosX(snrPos);
@@ -418,12 +517,10 @@ void MainWindow::draw() {
     // Note: this is what makes the vertical size correct, needs to be fixed
     ImGui::SameLine();
 
-    // ImGui::EndChild();
-
     // Logo button
-    ImGui::SetCursorPosX(ImGui::GetWindowSize().x - (48 * style::uiScale));
+    ImGui::SetCursorPosX(ImGui::GetWindowSize().x - (44 * style::uiScale));
     ImGui::SetCursorPosY(10.0f * style::uiScale);
-    if (ImGui::ImageButton(icons::LOGO, ImVec2(32 * style::uiScale, 32 * style::uiScale), ImVec2(0, 0), ImVec2(1, 1), 0)) {
+    if (ImGui::ImageButton(icons::LOGO, ImVec2(30 * style::uiScale, 30 * style::uiScale), ImVec2(0, 0), ImVec2(1, 1), 0)) {
         showCredits = true;
     }
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -433,8 +530,80 @@ void MainWindow::draw() {
         showCredits = false;
     }
 
+    // Quick Mode & Band Presets Strip
+    ImGui::SetCursorPosY(52.0f * style::uiScale);
+    ImGui::BeginChild("QuickStrip", ImVec2(0, 30.0f * style::uiScale), false, ImGuiWindowFlags_NoScrollbar);
+    {
+        int currentMode = -1;
+        if (core::modComManager.interfaceExists("Radio")) {
+            core::modComManager.callInterface("Radio", QUICK_RAD_CMD_GET_MODE, NULL, &currentMode);
+        }
+        struct ModeDef { const char* label; int id; float bw; };
+        const ModeDef modes[] = {
+            { "WFM", 1, 180000.0f },
+            { "NFM", 0, 12500.0f },
+            { "AM",  2, 9000.0f },
+            { "USB", 4, 2700.0f },
+            { "LSB", 6, 2700.0f },
+            { "CW",  5, 500.0f }
+        };
+        for (int m = 0; m < 6; m++) {
+            bool active = (currentMode == modes[m].id);
+            if (active) { ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive)); }
+            if (ImGui::Button(modes[m].label)) {
+                if (core::modComManager.interfaceExists("Radio")) {
+                    int mid = modes[m].id;
+                    float mbw = modes[m].bw;
+                    core::modComManager.callInterface("Radio", QUICK_RAD_CMD_SET_MODE, &mid, NULL);
+                    core::modComManager.callInterface("Radio", QUICK_RAD_CMD_SET_BANDWIDTH, &mbw, NULL);
+                }
+            }
+            if (active) { ImGui::PopStyleColor(); }
+            ImGui::SameLine();
+        }
+
+        ImGui::TextDisabled("|");
+        ImGui::SameLine();
+
+        struct PresetDef { const char* label; double freq; int mode; float bw; };
+        const PresetDef presets[] = {
+            { "FM 98.5M",    98500000.0,  1, 180000.0f },
+            { "Air 121.5M",  121500000.0, 2, 10000.0f },
+            { "WX 162.55M",  162550000.0, 0, 12500.0f },
+            { "2m 145.5M",   145500000.0, 0, 12500.0f },
+            { "40m 7.074M",  7074000.0,   6, 2700.0f },
+            { "20m 14.20M",  14200000.0,  4, 2700.0f },
+            { "WWV 10M",     10000000.0,  2, 9000.0f },
+            { "SW 9.50M",    9500000.0,   2, 9000.0f }
+        };
+        for (int p = 0; p < 8; p++) {
+            if (ImGui::Button(presets[p].label)) {
+                tunePreset(presets[p].freq, presets[p].mode, presets[p].bw);
+            }
+            if (p < 7) { ImGui::SameLine(); }
+        }
+
+        std::string rLabel, rErr;
+        bool rConn = false, rConnIng = false;
+        double rMin = 0.0, rMax = 0.0;
+        if (remote_receivers::getActiveRemoteStatus(rLabel, rConn, rConnIng, rErr, rMin, rMax)) {
+            std::string badge = rConnIng ? "Connecting..." : (rConn ? ("Live: " + rLabel) : (!rErr.empty() ? rErr : "Remote idle"));
+            float badgeW = ImGui::CalcTextSize(badge.c_str()).x + 14.0f * style::uiScale;
+            float availX = ImGui::GetWindowContentRegionMax().x;
+            if (ImGui::GetCursorPosX() + badgeW + 16.0f < availX) {
+                ImGui::SameLine();
+                ImGui::SetCursorPosX(availX - badgeW);
+                if (rConnIng) ImGui::TextColored(ImVec4(0.22f, 0.74f, 0.97f, 1.0f), "%s", badge.c_str());
+                else if (rConn) ImGui::TextColored(ImVec4(0.20f, 0.85f, 0.55f, 1.0f), "%s", badge.c_str());
+                else if (!rErr.empty()) ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.40f, 1.0f), "%s", badge.c_str());
+                else ImGui::TextDisabled("%s", badge.c_str());
+            }
+        }
+    }
+    ImGui::EndChild();
+
     // Reset waterfall lock
-    lockWaterfallControls = showCredits;
+    lockWaterfallControls = showCredits || remote_receivers::isModalOpen();
 
     // Handle menu resize
     ImVec2 winSize = ImGui::GetWindowSize();
@@ -501,7 +670,7 @@ void MainWindow::draw() {
             firstMenuRender = false;
         }
 
-        if (ImGui::CollapsingHeader("Debug")) {
+        if (!simpleMode && ImGui::CollapsingHeader("Debug")) {
             ImGui::Text("Frame time: %.3f ms/frame", ImGui::GetIO().DeltaTime * 1000.0f);
             ImGui::Text("Framerate: %.1f FPS", ImGui::GetIO().Framerate);
             ImGui::Text("Center Frequency: %.0f Hz", gui::waterfall.getCenterFrequency());
@@ -546,6 +715,88 @@ void MainWindow::draw() {
     ImGui::BeginChild("Waterfall");
 
     gui::waterfall.draw();
+
+    // Welcome or connection status overlay when idle
+    if (!playing && !remote_receivers::isModalOpen()) {
+        std::string rLabel, rErr;
+        bool rConn = false, rConnIng = false;
+        double rMin = 0.0, rMax = 0.0;
+        bool isRemote = remote_receivers::getActiveRemoteStatus(rLabel, rConn, rConnIng, rErr, rMin, rMax);
+
+        ImVec2 wfPos = ImGui::GetWindowPos();
+        ImVec2 wfSz = ImGui::GetWindowSize();
+        if (isRemote && (rConnIng || !rErr.empty())) {
+            float barW = std::min(520.0f * style::uiScale, wfSz.x - 40.0f);
+            float barH = 44.0f * style::uiScale;
+            ImGui::SetNextWindowPos(ImVec2(wfPos.x + (wfSz.x - barW) * 0.5f, wfPos.y + 18.0f * style::uiScale), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(barW, barH), ImGuiCond_Always);
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f * style::uiScale);
+            ImGui::BeginChild("##RemoteToast", ImVec2(barW, barH), true, ImGuiWindowFlags_NoScrollbar);
+            ImGui::SetCursorPosY(11.0f * style::uiScale);
+            ImGui::SetCursorPosX(14.0f * style::uiScale);
+            if (rConnIng) {
+                ImGui::TextColored(ImVec4(0.22f, 0.74f, 0.97f, 1.0f), "Connecting to remote receiver...");
+            }
+            else {
+                ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.40f, 1.0f), "%s", rErr.c_str());
+                ImGui::SameLine();
+                ImGui::SetCursorPosX(barW - 134.0f * style::uiScale);
+                ImGui::SetCursorPosY(8.0f * style::uiScale);
+                if (ImGui::Button("Pick Another", ImVec2(120.0f * style::uiScale, 26.0f * style::uiScale))) {
+                    remote_receivers::openModal();
+                }
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+        }
+        else if (!hasPlayedOnce && !welcomeDismissed && wfSz.x > 360.0f * style::uiScale && wfSz.y > 220.0f * style::uiScale) {
+            float cardW = std::min(430.0f * style::uiScale, wfSz.x - 40.0f);
+            float cardH = 190.0f * style::uiScale;
+            ImVec2 cardPos(wfPos.x + (wfSz.x - cardW) * 0.5f, wfPos.y + (wfSz.y - cardH) * 0.5f);
+            ImGui::SetNextWindowPos(cardPos, ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(cardW, cardH), ImGuiCond_Always);
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.0f * style::uiScale);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
+            ImGui::BeginChild("##WelcomeCard", ImVec2(cardW, cardH), true, ImGuiWindowFlags_NoScrollbar);
+            ImGui::SetCursorPos(ImVec2(18.0f * style::uiScale, 16.0f * style::uiScale));
+            ImGui::BeginGroup();
+            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "Welcome to SDR++");
+            ImGui::Spacing();
+            ImGui::PushTextWrapPos(cardW - 36.0f * style::uiScale);
+            ImGui::TextDisabled("No SDR hardware plugged in? Listen to live public receivers worldwide (HF, FM, Airband, Ham) with zero hardware.");
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            ImGui::Spacing();
+
+            float innerW = cardW - 36.0f * style::uiScale;
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            if (ImGui::Button("Browse Live Remote Receivers", ImVec2(innerW, 34.0f * style::uiScale))) {
+                remote_receivers::openModal();
+            }
+            ImGui::PopStyleColor();
+
+            float halfBtn = (innerW - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+            if (ImGui::Button("Quick VHF / FM", ImVec2(halfBtn, 28.0f * style::uiScale))) {
+                remote_receivers::quickConnectBest(remote_receivers::RECEIVER_SPYSERVER);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Quick HF 0-30 MHz", ImVec2(halfBtn, 28.0f * style::uiScale))) {
+                remote_receivers::quickConnectBest(remote_receivers::RECEIVER_KIWISDR);
+            }
+
+            ImGui::Spacing();
+            if (ImGui::SmallButton("Dismiss")) {
+                welcomeDismissed = true;
+            }
+            ImGui::EndGroup();
+            ImGui::EndChild();
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor();
+        }
+    }
 
     ImGui::EndChild();
 
@@ -612,10 +863,27 @@ void MainWindow::draw() {
     ImGui::NextColumn();
     ImGui::BeginChild("WaterfallControls");
 
+    ImGui::SetCursorPosX((ImGui::GetWindowSize().x / 2.0) - (24.0f * style::uiScale));
+    if (ImGui::Button("Auto##_wf_auto_rng", ImVec2(48.0f * style::uiScale, 0))) {
+        gui::waterfall.autoRange();
+        float nMin = std::clamp(gui::waterfall.getFFTMin(), -160.0f, -10.0f);
+        float nMax = std::clamp(gui::waterfall.getFFTMax(), nMin + 10.0f, 0.0f);
+        if (std::isfinite(nMin) && std::isfinite(nMax)) {
+            fftMin = nMin;
+            fftMax = nMax;
+            core::configManager.acquire();
+            core::configManager.conf["min"] = fftMin;
+            core::configManager.conf["max"] = fftMax;
+            core::configManager.release(true);
+        }
+    }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("Auto-fit spectrum Min/Max levels"); }
+    ImGui::Spacing();
+
     ImGui::SetCursorPosX((ImGui::GetWindowSize().x / 2.0) - (ImGui::CalcTextSize("Zoom").x / 2.0));
     ImGui::TextUnformatted("Zoom");
     ImGui::SetCursorPosX((ImGui::GetWindowSize().x / 2.0) - 10 * style::uiScale);
-    ImVec2 wfSliderSize(20.0 * style::uiScale, 150.0 * style::uiScale);
+    ImVec2 wfSliderSize(20.0 * style::uiScale, 125.0 * style::uiScale);
     if (ImGui::VSliderFloat("##_7_", wfSliderSize, &bw, 1.0, 0.0, "")) {
         double factor = (double)bw * (double)bw;
 
@@ -664,6 +932,8 @@ void MainWindow::draw() {
 
     ImGui::End();
 
+    remote_receivers::drawModal();
+
     if (showCredits) {
         credits::show();
     }
@@ -680,6 +950,7 @@ void MainWindow::setPlayState(bool _playing) {
         sigpath::sourceManager.start();
         sigpath::sourceManager.tune(gui::waterfall.getCenterFrequency());
         playing = true;
+        hasPlayedOnce = true;
         onPlayStateChange.emit(true);
     }
     else {

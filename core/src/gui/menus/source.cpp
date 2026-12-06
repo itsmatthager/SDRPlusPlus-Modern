@@ -34,6 +34,15 @@ namespace sourcemenu {
 
     bool showDelOffsetDialog = false;
     std::string delOffsetName = "";
+    bool simpleMode = true;
+
+    std::string getSelectedSource() {
+        return selectedSource;
+    }
+
+    void setSimpleMode(bool simple) {
+        simpleMode = simple;
+    }
 
     // Offset IDs
     enum {
@@ -301,6 +310,12 @@ namespace sourcemenu {
 
         sigpath::sourceManager.showSelectedMenu();
 
+        if (simpleMode) {
+            if (!ImGui::TreeNode("Advanced Source Settings##_sdrpp_adv_src")) {
+                return;
+            }
+        }
+
         if (ImGui::Checkbox("IQ Correction##_sdrpp_iq_corr", &iqCorrection)) {
             sigpath::iqFrontEnd.setDCBlocking(iqCorrection);
             core::configManager.acquire();
@@ -374,5 +389,9 @@ namespace sourcemenu {
             core::configManager.release(true);
         }
         if (running) { style::endDisabled(); }
+
+        if (simpleMode) {
+            ImGui::TreePop();
+        }
     }
 }

@@ -159,6 +159,9 @@ else()
     if (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
         target_link_libraries(sdrpp_core PUBLIC stdc++fs)
     endif ()
+    if (APPLE)
+        target_link_libraries(sdrpp_core PUBLIC curl)
+    endif ()
 
 endif ()
 

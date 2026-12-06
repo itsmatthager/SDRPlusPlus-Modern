@@ -127,8 +127,9 @@ namespace ImGui {
 
         ImU32 trace = ImGui::GetColorU32(ImGuiCol_PlotLines);
         ImU32 traceHold = ImGui::ColorConvertFloat4ToU32(gui::themeManager.fftHoldColor);
-        ImU32 shadow = ImGui::GetColorU32(ImGuiCol_PlotLines, 0.2);
-        ImU32 text = ImGui::GetColorU32(ImGuiCol_Text);
+        ImU32 shadow = ImGui::GetColorU32(ImGuiCol_PlotLines, 0.16f);
+        ImU32 gridCol = ImGui::GetColorU32(ImGuiCol_Border, 0.35f);
+        ImU32 text = ImGui::GetColorU32(ImGuiCol_Text, 0.85f);
         float textVOffset = 10.0f * style::uiScale;
 
         // Vertical scale
@@ -136,7 +137,7 @@ namespace ImGui {
             float yPos = fftAreaMax.y - ((line - fftMin) * scaleFactor);
             window->DrawList->AddLine(ImVec2(fftAreaMin.x, roundf(yPos)),
                                       ImVec2(fftAreaMax.x, roundf(yPos)),
-                                      IM_COL32(50, 50, 50, 255), style::uiScale);
+                                      gridCol, style::uiScale);
             sprintf(buf, "%d", (int)line);
             ImVec2 txtSz = ImGui::CalcTextSize(buf);
             window->DrawList->AddText(ImVec2(fftAreaMin.x - txtSz.x - textVOffset, roundf(yPos - (txtSz.y / 2.0))), text, buf);
@@ -150,7 +151,7 @@ namespace ImGui {
             double xPos = fftAreaMin.x + ((freq - lowerFreq) * horizScale);
             window->DrawList->AddLine(ImVec2(roundf(xPos), fftAreaMin.y + 1),
                                       ImVec2(roundf(xPos), fftAreaMax.y),
-                                      IM_COL32(50, 50, 50, 255), style::uiScale);
+                                      gridCol, style::uiScale);
             window->DrawList->AddLine(ImVec2(roundf(xPos), fftAreaMax.y),
                                       ImVec2(roundf(xPos), fftAreaMax.y + scaleVOfsset),
                                       text, style::uiScale);
@@ -167,7 +168,7 @@ namespace ImGui {
                 aPos = std::clamp<double>(aPos, fftAreaMin.y + 1, fftAreaMax.y);
                 bPos = std::clamp<double>(bPos, fftAreaMin.y + 1, fftAreaMax.y);
                 window->DrawList->AddLine(ImVec2(fftAreaMin.x + i - 1, roundf(aPos)),
-                                          ImVec2(fftAreaMin.x + i, roundf(bPos)), trace, 1.0);
+                                          ImVec2(fftAreaMin.x + i, roundf(bPos)), trace, 1.5f * style::uiScale);
                 window->DrawList->AddLine(ImVec2(fftAreaMin.x + i, roundf(bPos)),
                                           ImVec2(fftAreaMin.x + i, fftAreaMax.y), shadow, 1.0);
             }

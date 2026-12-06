@@ -15,18 +15,20 @@ namespace thememenu {
         std::string selectedThemeName = core::configManager.conf["theme"];
         core::configManager.release();
 
-        // Select theme by name, if not available, apply Dark theme
+        // Select theme by name, if not available, apply Modern Slate (or Dark) theme
         themeNames = gui::themeManager.getThemeNames();
         auto it = std::find(themeNames.begin(), themeNames.end(), selectedThemeName);
         if (it == themeNames.end()) {
-            it = std::find(themeNames.begin(), themeNames.end(), "Dark");
-            selectedThemeName = "Dark";
+            it = std::find(themeNames.begin(), themeNames.end(), "Modern Slate");
+            if (it == themeNames.end()) {
+                it = std::find(themeNames.begin(), themeNames.end(), "Dark");
+            }
+            if (it != themeNames.end()) {
+                selectedThemeName = *it;
+            }
         }
-        themeId = std::distance(themeNames.begin(), it);
+        themeId = (it != themeNames.end()) ? std::distance(themeNames.begin(), it) : 0;
         applyTheme();
-
-        // Apply scaling
-        ImGui::GetStyle().ScaleAllSizes(style::uiScale);
 
         themeNamesTxt = "";
         for (auto name : themeNames) {
@@ -36,7 +38,9 @@ namespace thememenu {
     }
 
      void applyTheme() {
+         if (themeNames.empty()) { return; }
          gui::themeManager.applyTheme(themeNames[themeId]);
+         ImGui::GetStyle().ScaleAllSizes(style::uiScale);
      }
 
     void draw(void* ctx) {

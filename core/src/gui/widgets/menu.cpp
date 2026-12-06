@@ -40,6 +40,9 @@ bool Menu::draw(bool updateStates) {
         if (items.find(opt.name) == items.end()) {
             continue;
         }
+        if (simpleMode && !isVisibleInSimpleMode(opt.name)) {
+            continue;
+        }
         if (opt.name == draggedMenuName) {
             ImGui::BeginTooltip();
             ImGui::Text("%s", draggedMenuName.c_str());
@@ -218,4 +221,12 @@ bool Menu::isInOrderList(std::string name) {
         }
     }
     return false;
+}
+
+bool Menu::isVisibleInSimpleMode(const std::string& name) const {
+    return name == "Remote Receivers" ||
+           name == "Source" ||
+           name == "Radio" ||
+           name == "Sinks" ||
+           name == "Theme";
 }

@@ -1,14 +1,54 @@
-# SDR++, The bloat-free SDR software<br>
+# SDR++ Modern — Simplified UI & Zero-Hardware Remote Receiver Overhaul
 
-![Screenshot](https://i.imgur.com/Ter2MQJ.png)
-SDR++ is a cross-platform and open source SDR software with the aim of being bloat free and simple to use.
+![SDR++ Modern Slate Streaming Live FM](docs/screenshots/hero-modern-slate.png)
 
-![Build](https://github.com/AlexandreRouma/SDRPlusPlus/workflows/Build%20Binaries/badge.svg)
+A modernized, beginner-friendly fork of [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) featuring a **clean Dear ImGui UI/UX overhaul**, **Simple / Pro workspace modes**, **one-click band presets**, and **built-in live remote receiver streaming** (SpyServer + native KiwiSDR WebSocket IQ) so anyone can explore live radio spectrum worldwide with **no SDR hardware required**.
 
-* [Patreon](https://patreon.com/ryzerth)
+---
+
+## Key Enhancements
+
+### Modern UI & Effortless UX
+- **Modern Themes (`Modern Slate`, `Modern Midnight`, `Modern Light`):** Rounded controls, elevated panel contrast, clean spacing, softened spectrum gridlines, accent-matched frequency digit highlights, and a sleek pill SNR dB meter.
+- **Simple / Pro Mode Toggle:** Starts in a clutter-free **Simple Mode** (`Remote Receivers`, `Source`, `Radio`, `Sinks`, `Theme`) with advanced DSP/offset controls tucked away, while **Pro Mode** exposes all classic SDR++ modules at a click.
+- **Quick Action Bar & Band Presets:** Prominent `Listen` / `Stop` button, `/` **Quick Tune** input popup (accepts `98.5M`, `7.074M`, `145.5M`, etc.), demodulator pills (`WFM`, `NFM`, `AM`, `USB`, `LSB`, `CW`), one-click band presets (`FM`, `Airband`, `NOAA Weather`, `2m`, `40m`, `20m`, `WWV`, `Shortwave`), and a one-click **Auto** dB range button on the waterfall rail.
+
+### Live Remote Receivers (No Hardware Needed)
+- **Built-in Live Receiver Directory (`Remote Receivers`):** Fetches live public **SpyServer** (VHF/UHF/HF wideband) and **KiwiSDR** (`0–30 MHz` global HF) directories in the background, runs parallel non-blocking TCP reachability probes (`Verified` badge), and connects + tunes + starts playback in one click.
+- **Native `kiwisdr_source` Module:** Custom RFC 6455 WebSocket client (`source_modules/kiwisdr_source`) streaming uncompressed 16-bit big-endian IQ over `SND` frames into SDR++'s native FFT, waterfall, and demodulators.
+- **Resilient Networking:** Non-blocking `3.5s` `poll()` connect timeouts in `core/src/utils/networking.cpp`, epoch-based async connection cancellation in remote source modules, and clear status/error banners.
+
+---
+
+## Screenshots
+
+### Live Remote Receiver Directory (Verified Reachable)
+![Remote Receivers Browser](docs/screenshots/remote-receivers.png)
+
+### Modern Light Theme & Zero-Hardware Onboarding
+![Modern Light Theme Welcome](docs/screenshots/modern-light-welcome.png)
+
+---
+
+## Building on macOS (Apple Silicon)
+
+```sh
+brew install cmake pkg-config glfw portaudio volk libusb librtlsdr airspy airspyhf hackrf libbladerf fftw zstd
+mkdir -p build && cd build
+cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DOPT_BUILD_KIWISDR_SOURCE=ON -DOPT_BUILD_PORTAUDIO_SINK=ON -DOPT_BUILD_NEW_PORTAUDIO_SINK=ON -DOPT_BUILD_AUDIO_SINK=OFF -DOPT_BUILD_PLUTOSDR_SOURCE=OFF -DOPT_BUILD_SDRPLAY_SOURCE=OFF -DOPT_BUILD_LIMESDR_SOURCE=OFF -DOPT_BUILD_M17_DECODER=OFF -DOPT_BUILD_PERSEUS_SOURCE=OFF -DOPT_BUILD_AUDIO_SOURCE=OFF -DOPT_BUILD_RFNM_SOURCE=OFF -DOPT_BUILD_FOBOSSDR_SOURCE=OFF -DOPT_BUILD_HYDRASDR_SOURCE=OFF -DOPT_BUILD_DRAGONLABS_SOURCE=OFF -DUSE_BUNDLE_DEFAULTS=ON -DCMAKE_BUILD_TYPE=Release ..
+make -j8
+cd .. && sh make_macos_bundle.sh ./build ./SDR++.app
+```
+
+---
+
+## Upstream SDR++ Documentation
+
+SDR++ is originally created by Alexandre Rouma (ON5RYZ) and contributors. See upstream details below:
+
+* [Upstream Repository](https://github.com/AlexandreRouma/SDRPlusPlus)
 * [Discord Server](https://discord.gg/aFgWjyD)
 * [Reddit](https://www.reddit.com/r/sdrpp/)
-* IRC: `#sdrpp` ([libera.chat](https://libera.chat)) __**NO LONGER ACTIVE, JOIN DISCORD INSTEAD**__
 
 ## Features
 

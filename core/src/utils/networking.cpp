@@ -2,6 +2,11 @@
 #include <assert.h>
 #include <utils/flog.h>
 #include <stdexcept>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <errno.h>
+#endif
 
 namespace net {
 
@@ -329,8 +334,6 @@ namespace net {
 
 
     Conn connect(std::string host, uint16_t port) {
-        Socket sock;
-
 #ifdef _WIN32
         // Initialize WinSock2
         if (!winsock_init) {
@@ -342,38 +345,78 @@ namespace net {
             winsock_init = true;
         }
         assert(winsock_init);
-#else
-        signal(SIGPIPE, SIG_IGN);
-#endif
-
-        // Create a socket
-        sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        Socket sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (sock < 0) {
             throw std::runtime_error("Could not create socket");
             return NULL;
         }
-
-        // Get address from hostname/ip
         hostent* remoteHost = gethostbyname(host.c_str());
         if (remoteHost == NULL || remoteHost->h_addr_list[0] == NULL) {
+            closesocket(sock);
             throw std::runtime_error("Could get address from host");
             return NULL;
         }
         uint32_t* naddr = (uint32_t*)remoteHost->h_addr_list[0];
-
-        // Create host address
         struct sockaddr_in addr;
         addr.sin_addr.s_addr = *naddr;
         addr.sin_family = AF_INET;
         addr.sin_port = htons(port);
-
-        // Connect to host
         if (::connect(sock, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
+            closesocket(sock);
             throw std::runtime_error("Could not connect to host");
             return NULL;
         }
+        return Conn(new ConnClass(sock));
+#else
+        signal(SIGPIPE, SIG_IGN);
+
+        struct addrinfo hints{};
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+
+        struct addrinfo* res = nullptr;
+        std::string portStr = std::to_string(port);
+        if (getaddrinfo(host.c_str(), portStr.c_str(), &hints, &res) != 0 || !res) {
+            throw std::runtime_error("Could not resolve host");
+        }
+
+        Socket sock = -1;
+        for (struct addrinfo* rp = res; rp != nullptr; rp = rp->ai_next) {
+            Socket s = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
+            if (s < 0) continue;
+
+            int flags = fcntl(s, F_GETFL, 0);
+            fcntl(s, F_SETFL, flags | O_NONBLOCK);
+
+            int rc = ::connect(s, rp->ai_addr, rp->ai_addrlen);
+            if (rc < 0 && errno != EINPROGRESS) {
+                ::close(s);
+                continue;
+            }
+            if (rc != 0) {
+                struct pollfd pfd{};
+                pfd.fd = s;
+                pfd.events = POLLOUT;
+                int pr = poll(&pfd, 1, 3500);
+                int soErr = 0;
+                socklen_t len = sizeof(soErr);
+                if (pr <= 0 || getsockopt(s, SOL_SOCKET, SO_ERROR, &soErr, &len) < 0 || soErr != 0) {
+                    ::close(s);
+                    continue;
+                }
+            }
+            fcntl(s, F_SETFL, flags);
+            sock = s;
+            break;
+        }
+        freeaddrinfo(res);
+
+        if (sock < 0) {
+            throw std::runtime_error("Connection timed out or refused");
+        }
 
         return Conn(new ConnClass(sock));
+#endif
     }
 
     Listener listen(std::string host, uint16_t port) {

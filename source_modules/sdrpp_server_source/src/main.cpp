@@ -10,6 +10,7 @@
 #include <gui/widgets/stepped_slider.h>
 #include <utils/optionlist.h>
 #include <gui/dialogs/dialog_box.h>
+#include <gui/remote_interface.h>
 
 #define CONCAT(a, b) ((std::string(a) + b).c_str())
 
@@ -54,10 +55,12 @@ public:
         config.release();
 
         sigpath::sourceManager.registerSource("SDR++ Server", &handler);
+        core::modComManager.registerInterface("sdrpp_server_source", name, moduleInterfaceHandler, this);
     }
 
     ~SDRPPServerSourceModule() {
         stop(this);
+        core::modComManager.unregisterInterface(name);
         sigpath::sourceManager.unregisterSource("SDR++ Server");
     }
 
@@ -262,6 +265,34 @@ private:
         // Set settings
         client->setSampleType(sampleTypeList[sampleTypeId]);
         client->setCompression(compression);
+    }
+
+    static void moduleInterfaceHandler(int code, void* in, void* out, void* ctx) {
+        SDRPPServerSourceModule* _this = (SDRPPServerSourceModule*)ctx;
+        if (code == REMOTE_IFACE_CMD_CONNECT && in != nullptr) {
+            RemoteConnectRequest* req = (RemoteConnectRequest*)in;
+            if (_this->running) { stop(_this); }
+            if (_this->client) { _this->client->close(); _this->client.reset(); }
+            snprintf(_this->hostname, sizeof(_this->hostname), "%s", req->host.c_str());
+            _this->port = req->port > 0 ? req->port : 5259;
+            if (req->initialFreq > 0.0) { _this->freq = req->initialFreq; }
+            config.acquire();
+            config.conf["hostname"] = std::string(_this->hostname);
+            config.conf["port"] = _this->port;
+            config.release(true);
+            _this->tryConnect();
+            if (_this->connected() && req->autoStart) {
+                gui::mainWindow.playButtonLocked = false;
+                gui::mainWindow.setPlayState(true);
+            }
+        }
+        else if (code == REMOTE_IFACE_CMD_GET_STATUS && out != nullptr) {
+            RemoteStatusInfo* info = (RemoteStatusInfo*)out;
+            info->connected = _this->connected();
+            info->connecting = false;
+            info->label = info->connected ? (std::string("SDR++ Server · ") + _this->hostname) : "SDR++ Server";
+            if (_this->serverBusy) { info->error = "Server busy"; }
+        }
     }
 
     std::string name;

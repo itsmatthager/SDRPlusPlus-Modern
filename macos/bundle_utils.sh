@@ -31,6 +31,8 @@ bundle_is_not_to_be_installed() {
     if [ "$1" = "libsdrplay_api.so.3.15" ]; then echo 1; fi
     if [ "$1" = "libsdrplay_api.so.3" ]; then echo 1; fi
     if [ "$1" = "libxml2.2.dylib" ]; then echo 1; fi
+    if [ "$1" = "libcurl.4.dylib" ]; then echo 1; fi
+    if [ "$1" = "libcurl.3.dylib" ]; then echo 1; fi
 }
 
 # ========================= FOR INTERNAL USE ONLY =========================
@@ -195,7 +197,8 @@ bundle_create_icns() {
     sips -z 256 256   $1 --out $2.iconset/icon_256x256.png
     sips -z 512 512   $1 --out $2.iconset/icon_256x256@2x.png
     sips -z 512 512   $1 --out $2.iconset/icon_512x512.png
-    iconutil -c icns $2.iconset
+    sips -z 1024 1024 $1 --out $2.iconset/icon_512x512@2x.png
+    iconutil -c icns $2.iconset || cp /Applications/SDR++.app/Contents/Resources/sdrpp.icns $2.icns
     rm -R $2.iconset
 }
 

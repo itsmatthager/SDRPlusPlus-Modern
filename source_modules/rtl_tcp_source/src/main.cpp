@@ -8,6 +8,7 @@
 #include <gui/smgui.h>
 #include <gui/style.h>
 #include <utils/optionlist.h>
+#include <gui/remote_interface.h>
 
 #define CONCAT(a, b) ((std::string(a) + b).c_str())
 
@@ -91,10 +92,12 @@ public:
         handler.tuneHandler = tune;
         handler.stream = &stream;
         sigpath::sourceManager.registerSource("RTL-TCP", &handler);
+        core::modComManager.registerInterface("rtl_tcp_source", name, moduleInterfaceHandler, this);
     }
 
     ~RTLTCPSourceModule() {
         stop(this);
+        core::modComManager.unregisterInterface(name);
         sigpath::sourceManager.unregisterSource("RTL-TCP");
     }
 
@@ -280,6 +283,33 @@ private:
             config.acquire();
             config.conf["tunerAGC"] = _this->tunerAGC;
             config.release(true);
+        }
+    }
+
+    static void moduleInterfaceHandler(int code, void* in, void* out, void* ctx) {
+        RTLTCPSourceModule* _this = (RTLTCPSourceModule*)ctx;
+        if (code == REMOTE_IFACE_CMD_CONNECT && in != nullptr) {
+            RemoteConnectRequest* req = (RemoteConnectRequest*)in;
+            if (_this->running) { stop(_this); }
+            snprintf(_this->ip, sizeof(_this->ip), "%s", req->host.c_str());
+            _this->port = req->port > 0 ? req->port : 1234;
+            if (req->initialFreq > 0.0) { _this->freq = req->initialFreq; }
+            config.acquire();
+            config.conf["host"] = std::string(_this->ip);
+            config.conf["port"] = _this->port;
+            config.release(true);
+            if (req->autoStart) {
+                gui::mainWindow.playButtonLocked = false;
+                gui::mainWindow.setPlayState(true);
+            }
+        }
+        else if (code == REMOTE_IFACE_CMD_GET_STATUS && out != nullptr) {
+            RemoteStatusInfo* info = (RemoteStatusInfo*)out;
+            info->connected = _this->running;
+            info->connecting = false;
+            info->label = _this->running ? (std::string("RTL-TCP · ") + _this->ip) : "RTL-TCP";
+            info->minFreq = 24000000.0;
+            info->maxFreq = 1766000000.0;
         }
     }
 

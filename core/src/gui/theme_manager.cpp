@@ -124,13 +124,26 @@ bool ThemeManager::applyTheme(std::string name) {
     ImGui::StyleColorsDark();
 
     auto& style = ImGui::GetStyle();
+    style = ImGuiStyle();
 
-    style.WindowRounding = 0.0f;
-    style.ChildRounding = 0.0f;
-    style.FrameRounding = 0.0f;
-    style.GrabRounding = 0.0f;
-    style.PopupRounding = 0.0f;
-    style.ScrollbarRounding = 0.0f;
+    style.WindowRounding = 8.0f;
+    style.ChildRounding = 8.0f;
+    style.FrameRounding = 6.0f;
+    style.GrabRounding = 6.0f;
+    style.PopupRounding = 8.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.TabRounding = 6.0f;
+
+    style.WindowPadding = ImVec2(10.0f, 10.0f);
+    style.FramePadding = ImVec2(7.0f, 5.0f);
+    style.ItemSpacing = ImVec2(7.0f, 6.0f);
+    style.ItemInnerSpacing = ImVec2(4.0f, 4.0f);
+    style.ScrollbarSize = 11.0f;
+    style.GrabMinSize = 10.0f;
+    style.FrameBorderSize = 1.0f;
+    style.PopupBorderSize = 1.0f;
+    style.ChildBorderSize = 0.0f;
+    style.WindowBorderSize = 1.0f;
 
     ImVec4* colors = style.Colors;
     Theme thm = themes[name];

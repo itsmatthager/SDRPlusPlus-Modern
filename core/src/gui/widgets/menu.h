@@ -28,9 +28,11 @@ public:
     std::vector<MenuOption_t> order;
 
     bool locked = false;
+    bool simpleMode = true;
 
 private:
     bool isInOrderList(std::string name);
+    bool isVisibleInSimpleMode(const std::string& name) const;
 
     
     bool menuClicked = false;
