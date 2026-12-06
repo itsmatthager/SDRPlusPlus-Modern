@@ -5,6 +5,7 @@ namespace remote_receivers {
     enum ReceiverType {
         RECEIVER_SPYSERVER,
         RECEIVER_KIWISDR,
+        RECEIVER_OPENWEBRX,
         RECEIVER_SDRPP,
         RECEIVER_RTLTCP
     };

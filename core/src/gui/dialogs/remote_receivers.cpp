@@ -71,6 +71,7 @@ namespace remote_receivers {
     std::mutex listMtx;
     std::vector<ReceiverEntry> spyServers;
     std::vector<ReceiverEntry> kiwiServers;
+    std::vector<ReceiverEntry> openwebrxServers;
     std::vector<ReceiverEntry> recentServers;
 
     std::atomic<bool> fetching{false};
@@ -80,13 +81,13 @@ namespace remote_receivers {
 
     std::string fetchStatus = "Ready";
     bool modalOpen = false;
-    int activeTab = 0; // 0: All, 1: SpyServer, 2: KiwiSDR, 3: Direct Connect
+    int activeTab = 0; // 0: All, 1: SpyServer, 2: KiwiSDR, 3: OpenWebRX, 4: Direct Connect
     char searchBuf[256] = "";
     bool availableOnly = true;
     bool hideUnreachable = true;
 
     // Direct connect fields
-    int directProto = 0; // 0: SpyServer, 1: KiwiSDR, 2: SDR++ Server, 3: RTL-TCP
+    int directProto = 0; // 0: SpyServer, 1: KiwiSDR, 2: OpenWebRX, 3: SDR++ Server, 4: RTL-TCP
     char directHost[512] = "localhost";
     int directPort = 5555;
 
@@ -244,6 +245,7 @@ namespace remote_receivers {
         fetchThread = std::thread([]() {
             std::vector<ReceiverEntry> newSpy;
             std::vector<ReceiverEntry> newKiwi;
+            std::vector<ReceiverEntry> newOwrx;
 
             // 1. Fetch SpyServer directory
             std::string spyJson;
@@ -334,6 +336,49 @@ namespace remote_receivers {
                 }
             }
 
+            // 3. Fetch OpenWebRX public directory from Receiverbook
+            std::string rbHtml;
+            if (!stopFetch.load() && httpGet("https://www.receiverbook.de/?types=openwebrx", rbHtml, 10)) {
+                try {
+                    std::regex linkRe("<a href=\"(http://[^\"]+)\"[^>]*><i[^>]*></i>\\s*([^<]+)</a>");
+                    std::sregex_iterator it(rbHtml.begin(), rbHtml.end(), linkRe);
+                    std::sregex_iterator endIt;
+                    for (; it != endIt; ++it) {
+                        std::string url = (*it)[1].str();
+                        std::string title = (*it)[2].str();
+                        std::string lowerTitle = toLowerStr(title);
+                        if (lowerTitle.find("websdr") != std::string::npos ||
+                            lowerTitle.find("kiwisdr") != std::string::npos) {
+                            continue;
+                        }
+                        if (url.find("openwebrx.de") != std::string::npos ||
+                            url.find("websdr.org") != std::string::npos ||
+                            url.find("kiwisdr.com") != std::string::npos) {
+                            continue;
+                        }
+
+                        ReceiverEntry e;
+                        e.type = RECEIVER_OPENWEBRX;
+                        parseUrlHostPort(url, e.host, e.port);
+                        if (e.host.empty()) continue;
+
+                        e.name = title;
+                        e.location = e.host + ":" + std::to_string(e.port);
+                        e.hardware = "OpenWebRX Stream";
+                        e.minFreq = 0.0;
+                        e.maxFreq = 1700000000.0;
+                        e.defaultFreq = 0.0;
+                        e.users = 0;
+                        e.maxUsers = 1;
+                        e.online = true;
+                        newOwrx.push_back(std::move(e));
+                    }
+                }
+                catch (const std::exception& ex) {
+                    flog::warn("Failed parsing Receiverbook OpenWebRX directory: {}", ex.what());
+                }
+            }
+
             // Initial sort before probing
             std::sort(newSpy.begin(), newSpy.end(), [](const ReceiverEntry& a, const ReceiverEntry& b) {
                 bool aFree = a.users < a.maxUsers;
@@ -356,12 +401,14 @@ namespace remote_receivers {
                 std::lock_guard<std::mutex> lck(listMtx);
                 if (!newSpy.empty()) spyServers = newSpy;
                 if (!newKiwi.empty()) kiwiServers = newKiwi;
+                if (!newOwrx.empty()) openwebrxServers = newOwrx;
                 fetchStatus = "Verifying reachable receivers...";
             }
 
             // Probe top candidates in parallel so verified reachable receivers appear first
             probeTcpReachability(newSpy, 96);
             probeTcpReachability(newKiwi, 64);
+            probeTcpReachability(newOwrx, 64);
 
             std::sort(newSpy.begin(), newSpy.end(), [](const ReceiverEntry& a, const ReceiverEntry& b) {
                 if (a.reachable != b.reachable) return a.reachable > b.reachable;
@@ -379,17 +426,23 @@ namespace remote_receivers {
                 if (aFree != bFree) return aFree > bFree;
                 return a.snr > b.snr;
             });
+            std::sort(newOwrx.begin(), newOwrx.end(), [](const ReceiverEntry& a, const ReceiverEntry& b) {
+                if (a.reachable != b.reachable) return a.reachable > b.reachable;
+                return a.probed < b.probed;
+            });
 
-            int spyOk = 0, kiwiOk = 0;
+            int spyOk = 0, kiwiOk = 0, owrxOk = 0;
             for (const auto& s : newSpy) if (s.reachable) spyOk++;
             for (const auto& k : newKiwi) if (k.reachable) kiwiOk++;
+            for (const auto& o : newOwrx) if (o.reachable) owrxOk++;
 
             {
                 std::lock_guard<std::mutex> lck(listMtx);
                 if (!newSpy.empty()) spyServers = std::move(newSpy);
                 if (!newKiwi.empty()) kiwiServers = std::move(newKiwi);
+                if (!newOwrx.empty()) openwebrxServers = std::move(newOwrx);
                 char buf[160];
-                snprintf(buf, sizeof(buf), "%d SpyServers · %d KiwiSDRs verified reachable", spyOk, kiwiOk);
+                snprintf(buf, sizeof(buf), "%d SpyServers · %d KiwiSDRs · %d OpenWebRX verified", spyOk, kiwiOk, owrxOk);
                 fetchStatus = buf;
             }
             hasFetchedOnce.store(true);
@@ -436,6 +489,7 @@ namespace remote_receivers {
         switch (t) {
         case RECEIVER_SPYSERVER: return "SpyServer";
         case RECEIVER_KIWISDR: return "KiwiSDR";
+        case RECEIVER_OPENWEBRX: return "OpenWebRX";
         case RECEIVER_SDRPP: return "SDR++ Server";
         case RECEIVER_RTLTCP: return "RTL-TCP";
         }
@@ -446,6 +500,7 @@ namespace remote_receivers {
         switch (t) {
         case RECEIVER_SPYSERVER: return "SpyServer Source";
         case RECEIVER_KIWISDR: return "KiwiSDR Source";
+        case RECEIVER_OPENWEBRX: return "OpenWebRX Source";
         case RECEIVER_SDRPP: return "SDR++ Server Source";
         case RECEIVER_RTLTCP: return "RTL-TCP Source";
         }
@@ -481,7 +536,13 @@ namespace remote_receivers {
             }
         }
 
-        if (targetFreq > 0.0) {
+        if (entry.type == RECEIVER_OPENWEBRX) {
+            if (core::modComManager.interfaceExists("Radio")) {
+                int rawMode = 7; // RADIO_IFACE_MODE_RAW
+                core::modComManager.callInterface("Radio", RAD_CMD_SET_MODE, &rawMode, nullptr);
+            }
+        }
+        else if (targetFreq > 0.0) {
             gui::freqSelect.setFrequency(targetFreq);
             gui::freqSelect.frequencyChanged = false;
             tuner::tune(tuner::TUNER_MODE_CENTER, gui::waterfall.selectedVFO, targetFreq);
@@ -530,7 +591,7 @@ namespace remote_receivers {
 
     void update() {
         // Pump pending main-thread async connect completions on remote modules
-        const char* ifaces[] = { "KiwiSDR Source", "SpyServer Source", "SDR++ Server Source", "RTL-TCP Source" };
+        const char* ifaces[] = { "KiwiSDR Source", "SpyServer Source", "OpenWebRX Source", "SDR++ Server Source", "RTL-TCP Source" };
         for (const char* iface : ifaces) {
             if (core::modComManager.interfaceExists(iface)) {
                 RemoteStatusInfo dummy;
@@ -555,6 +616,7 @@ namespace remote_receivers {
         std::string iface;
         if (cur == "KiwiSDR") iface = "KiwiSDR Source";
         else if (cur == "SpyServer") iface = "SpyServer Source";
+        else if (cur == "OpenWebRX") iface = "OpenWebRX Source";
         else if (cur == "SDR++ Server") iface = "SDR++ Server Source";
         else if (cur == "RTL-TCP") iface = "RTL-TCP Source";
         else return false;
@@ -577,7 +639,8 @@ namespace remote_receivers {
         bool found = false;
         {
             std::lock_guard<std::mutex> lck(listMtx);
-            const auto& vec = (type == RECEIVER_KIWISDR) ? kiwiServers : spyServers;
+            const auto& vec = (type == RECEIVER_KIWISDR) ? kiwiServers
+                            : (type == RECEIVER_OPENWEBRX) ? openwebrxServers : spyServers;
             for (const auto& e : vec) {
                 if (e.reachable && e.users < e.maxUsers) {
                     chosen = e;
@@ -646,11 +709,13 @@ namespace remote_receivers {
 
             drawTabBtn("All Live", 0);
             ImGui::SameLine();
-            drawTabBtn("VHF/UHF Wideband (SpyServer)", 1);
+            drawTabBtn("SpyServer (VHF/UHF)", 1);
             ImGui::SameLine();
-            drawTabBtn("HF Shortwave 0-30 MHz (KiwiSDR)", 2);
+            drawTabBtn("KiwiSDR (0-30M HF)", 2);
             ImGui::SameLine();
-            drawTabBtn("Direct Connect", 3);
+            drawTabBtn("OpenWebRX (Multi-Band)", 3);
+            ImGui::SameLine();
+            drawTabBtn("Direct Connect", 4);
 
             ImGui::SameLine();
             if (fetching.load()) { style::beginDisabled(); }
@@ -664,17 +729,18 @@ namespace remote_receivers {
             ImGui::Separator();
             ImGui::Spacing();
 
-            if (activeTab == 3) {
-                ImGui::TextWrapped("Connect directly to any SpyServer, KiwiSDR, SDR++ Server, or RTL-TCP endpoint by hostname or IP address.");
+            if (activeTab == 4) {
+                ImGui::TextWrapped("Connect directly to any SpyServer, KiwiSDR, OpenWebRX, SDR++ Server, or RTL-TCP endpoint by hostname or IP address.");
                 ImGui::Spacing();
 
-                const char* protos[] = { "SpyServer (5555)", "KiwiSDR (8073)", "SDR++ Server (5259)", "RTL-TCP (1234)" };
+                const char* protos[] = { "SpyServer (5555)", "KiwiSDR (8073)", "OpenWebRX (8073)", "SDR++ Server (5259)", "RTL-TCP (1234)" };
                 ImGui::LeftLabel("Protocol");
                 ImGui::SetNextItemWidth(260.0f * style::uiScale);
-                if (ImGui::Combo("##direct_proto", &directProto, protos, 4)) {
+                if (ImGui::Combo("##direct_proto", &directProto, protos, 5)) {
                     if (directProto == 0) directPort = 5555;
                     else if (directProto == 1) directPort = 8073;
-                    else if (directProto == 2) directPort = 5259;
+                    else if (directProto == 2) directPort = 8073;
+                    else if (directProto == 3) directPort = 5259;
                     else directPort = 1234;
                 }
 
@@ -692,13 +758,15 @@ namespace remote_receivers {
                     ReceiverEntry custom;
                     custom.type = (directProto == 0) ? RECEIVER_SPYSERVER
                                 : (directProto == 1) ? RECEIVER_KIWISDR
-                                : (directProto == 2) ? RECEIVER_SDRPP : RECEIVER_RTLTCP;
+                                : (directProto == 2) ? RECEIVER_OPENWEBRX
+                                : (directProto == 3) ? RECEIVER_SDRPP : RECEIVER_RTLTCP;
                     custom.host = directHost;
                     custom.port = directPort;
                     custom.name = custom.host;
                     custom.minFreq = 0.0;
                     custom.maxFreq = (custom.type == RECEIVER_KIWISDR) ? 30000000.0 : 1700000000.0;
-                    custom.defaultFreq = (custom.type == RECEIVER_KIWISDR) ? 7100000.0 : 100000000.0;
+                    custom.defaultFreq = (custom.type == RECEIVER_KIWISDR) ? 7100000.0
+                                       : (custom.type == RECEIVER_OPENWEBRX) ? 0.0 : 100000000.0;
                     connectToReceiver(custom);
                 }
                 ImGui::PopStyleColor();
@@ -731,6 +799,7 @@ namespace remote_receivers {
                     };
                     if (activeTab == 0 || activeTab == 1) appendFiltered(spyServers);
                     if (activeTab == 0 || activeTab == 2) appendFiltered(kiwiServers);
+                    if (activeTab == 0 || activeTab == 3) appendFiltered(openwebrxServers);
                 }
 
                 float tableHeight = ImGui::GetContentRegionAvail().y - (38.0f * style::uiScale);
@@ -765,6 +834,9 @@ namespace remote_receivers {
                                 ImGui::TableSetColumnIndex(0);
                                 if (e.type == RECEIVER_SPYSERVER) {
                                     ImGui::TextColored(ImVec4(0.22f, 0.74f, 0.97f, 1.0f), "SpyServer");
+                                }
+                                else if (e.type == RECEIVER_OPENWEBRX) {
+                                    ImGui::TextColored(ImVec4(0.68f, 0.55f, 0.98f, 1.0f), "OpenWebRX");
                                 }
                                 else {
                                     ImGui::TextColored(ImVec4(0.20f, 0.85f, 0.55f, 1.0f), "KiwiSDR");
@@ -855,6 +927,9 @@ namespace remote_receivers {
         ImGui::SameLine();
         if (ImGui::Button("Quick HF 0-30M", ImVec2(halfW, 0))) {
             quickConnectBest(RECEIVER_KIWISDR);
+        }
+        if (ImGui::Button("Quick OpenWebRX Stream", ImVec2(w, 0))) {
+            quickConnectBest(RECEIVER_OPENWEBRX);
         }
 
         std::vector<ReceiverEntry> recCopy;

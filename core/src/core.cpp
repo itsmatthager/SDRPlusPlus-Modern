@@ -200,6 +200,8 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["moduleInstances"]["LimeSDR Source"]["enabled"] = true;
     defConfig["moduleInstances"]["Network Source"]["module"] = "network_source";
     defConfig["moduleInstances"]["Network Source"]["enabled"] = true;
+    defConfig["moduleInstances"]["OpenWebRX Source"]["module"] = "openwebrx_source";
+    defConfig["moduleInstances"]["OpenWebRX Source"]["enabled"] = true;
     defConfig["moduleInstances"]["PerseusSDR Source"]["module"] = "perseus_source";
     defConfig["moduleInstances"]["PerseusSDR Source"]["enabled"] = true;
     defConfig["moduleInstances"]["PlutoSDR Source"]["module"] = "plutosdr_source";
@@ -349,6 +351,11 @@ int sdrpp_main(int argc, char* argv[]) {
         !core::configManager.conf["moduleInstances"].contains("KiwiSDR Source")) {
         core::configManager.conf["moduleInstances"]["KiwiSDR Source"]["module"] = "kiwisdr_source";
         core::configManager.conf["moduleInstances"]["KiwiSDR Source"]["enabled"] = true;
+    }
+    if (core::configManager.conf["moduleInstances"].is_object() &&
+        !core::configManager.conf["moduleInstances"].contains("OpenWebRX Source")) {
+        core::configManager.conf["moduleInstances"]["OpenWebRX Source"]["module"] = "openwebrx_source";
+        core::configManager.conf["moduleInstances"]["OpenWebRX Source"]["enabled"] = true;
     }
     if (core::configManager.conf["menuElements"].is_array()) {
         bool hasRemoteMenu = false;

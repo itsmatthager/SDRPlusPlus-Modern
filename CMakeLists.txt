@@ -25,6 +25,7 @@ option(OPT_BUILD_KCSDR_SOURCE "Build KCSDR Source Module (Dependencies: libkcsdr
 option(OPT_BUILD_KIWISDR_SOURCE "Build KiwiSDR Remote HF Source Module (no dependencies required)" ON)
 option(OPT_BUILD_LIMESDR_SOURCE "Build LimeSDR Source Module (Dependencies: liblimesuite)" OFF)
 option(OPT_BUILD_NETWORK_SOURCE "Build Network Source Module (no dependencies required)" ON)
+option(OPT_BUILD_OPENWEBRX_SOURCE "Build OpenWebRX Remote Source Module (no dependencies required)" ON)
 option(OPT_BUILD_PERSEUS_SOURCE "Build Perseus Source Module (Dependencies: libperseus-sdr)" OFF)
 option(OPT_BUILD_PLUTOSDR_SOURCE "Build PlutoSDR Source Module (Dependencies: libiio, libad9361)" ON)
 option(OPT_BUILD_RFNM_SOURCE "Build RFNM Source Module (Dependencies: librfnm)" OFF)
@@ -188,6 +189,10 @@ endif (OPT_BUILD_LIMESDR_SOURCE)
 if (OPT_BUILD_NETWORK_SOURCE)
 add_subdirectory("source_modules/network_source")
 endif (OPT_BUILD_NETWORK_SOURCE)
+
+if (OPT_BUILD_OPENWEBRX_SOURCE)
+add_subdirectory("source_modules/openwebrx_source")
+endif (OPT_BUILD_OPENWEBRX_SOURCE)
 
 if (OPT_BUILD_PERSEUS_SOURCE)
 add_subdirectory("source_modules/perseus_source")
